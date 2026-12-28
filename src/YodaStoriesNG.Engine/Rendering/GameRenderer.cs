@@ -50,12 +50,12 @@ public unsafe class GameRenderer : IDisposable
 
     /// <summary>
     /// Collapses or restores the strip the in-engine menu bar lives in, resizing the window
-    /// so the game keeps its size. Nothing to do on Windows, whose menu is outside the window.
+    /// so the game keeps its size. Windows reserves no strip, but adding or removing its menu
+    /// takes rows from the client area, so the window is refitted there too.
     /// </summary>
     public void SetMenuBarStrip(bool visible)
     {
-        if (OperatingSystem.IsWindows()) return;
-        MenuBarHeight = visible ? UI.MenuBar.Height : 0;
+        MenuBarHeight = visible && !OperatingSystem.IsWindows() ? UI.MenuBar.Height : 0;
         SetWindowScale(_currentScale);
     }
 
@@ -74,7 +74,13 @@ public unsafe class GameRenderer : IDisposable
     public SDLWindow* GetWindow() => _window;
 
     private int _currentScale = 2;
-    public int CurrentScale => _currentScale;
+
+    /// <summary>Where the game sits in the logical window: (0,0) unless fullscreen centres it.</summary>
+    public static int OffsetX { get; private set; }
+    public static int OffsetY { get; private set; }
+
+    public bool IsFullscreen { get; private set; }
+    private (int W, int H) _fittedTo;
 
     // Inventory scroll state
     private int _inventoryScrollOffset = 0;
@@ -123,27 +129,22 @@ public unsafe class GameRenderer : IDisposable
     }
 
     /// <summary>
-    /// Checks if the given screen coordinates (adjusted for current scale) are over the sidebar.
+    /// Checks if the given game-area coordinates are over the sidebar. SDL already reports the
+    /// mouse in logical units (RenderSetLogicalSize), so no pointer code here applies a scale.
     /// </summary>
-    public bool IsPointOverSidebar(int screenX, int screenY)
+    public bool IsPointOverSidebar(int x, int y)
     {
-        // Convert screen coordinates to logical coordinates
-        int logicalX = screenX * 2 / _currentScale;
-        return logicalX >= GameAreaWidth;
+        return x >= GameAreaWidth;
     }
 
     /// <summary>
     /// Gets the inventory slot index at the given screen position.
     /// Returns null if not over an inventory slot.
     /// </summary>
-    public int? GetInventorySlotAtPosition(int screenX, int screenY, int inventoryCount)
+    public int? GetInventorySlotAtPosition(int x, int y, int inventoryCount)
     {
-        // Convert screen coordinates to logical coordinates
-        int logicalX = screenX * 2 / _currentScale;
-        int logicalY = screenY * 2 / _currentScale;
-
         // Check if over sidebar
-        if (logicalX < GameAreaWidth) return null;
+        if (x < GameAreaWidth) return null;
 
         // Inventory grid layout (matches RenderHUD)
         int hudX = GameAreaWidth;
@@ -158,10 +159,10 @@ public unsafe class GameRenderer : IDisposable
         int gridStartY = 78 + 97 + 16;  // = 191
 
         // Check if click is in grid area
-        int relX = logicalX - gridStartX;
-        int relY = logicalY - gridStartY;
+        int relX = x - gridStartX;
+        int relY = y - gridStartY;
 
-        Console.WriteLine($"GetInventorySlotAtPosition: screen=({screenX},{screenY}), logical=({logicalX},{logicalY}), scale={_currentScale}, grid=({gridStartX},{gridStartY}), rel=({relX},{relY})");
+        Console.WriteLine($"GetInventorySlotAtPosition: at=({x},{y}), grid=({gridStartX},{gridStartY}), rel=({relX},{relY})");
 
         if (relX < 0 || relY < 0) return null;
 
@@ -185,14 +186,10 @@ public unsafe class GameRenderer : IDisposable
     /// <summary>
     /// Checks if the given screen position is over the weapon slot.
     /// </summary>
-    public bool IsPointOverWeaponSlot(int screenX, int screenY)
+    public bool IsPointOverWeaponSlot(int x, int y)
     {
-        // Convert screen coordinates to logical coordinates
-        int logicalX = screenX * 2 / _currentScale;
-        int logicalY = screenY * 2 / _currentScale;
-
         // Check if over sidebar
-        if (logicalX < GameAreaWidth) return false;
+        if (x < GameAreaWidth) return false;
 
         // Weapon slot layout (matches RenderHUD)
         int hudX = GameAreaWidth;
@@ -201,25 +198,21 @@ public unsafe class GameRenderer : IDisposable
         int weaponSlotSize = Tile.Width * Scale;  // 32 * 2 = 64
 
         // Check if click is within weapon slot bounds
-        return logicalX >= weaponSlotX && logicalX < weaponSlotX + weaponSlotSize &&
-               logicalY >= weaponSlotY && logicalY < weaponSlotY + weaponSlotSize;
+        return x >= weaponSlotX && x < weaponSlotX + weaponSlotSize &&
+               y >= weaponSlotY && y < weaponSlotY + weaponSlotSize;
     }
 
     /// <summary>
     /// Renders a dragged item at the current mouse position.
     /// </summary>
-    public void RenderDraggedItem(int tileId, int screenX, int screenY)
+    public void RenderDraggedItem(int tileId, int x, int y)
     {
         if (_tileAtlas == null || tileId < 0 || tileId >= _gameData.Tiles.Count)
             return;
 
-        // Convert screen coordinates to logical coordinates
-        int logicalX = screenX * 2 / _currentScale;
-        int logicalY = screenY * 2 / _currentScale;
-
         // Center the tile on the cursor
-        int drawX = logicalX - Tile.Width / 2;
-        int drawY = logicalY - Tile.Height / 2;
+        int drawX = x - Tile.Width / 2;
+        int drawY = y - Tile.Height / 2;
 
         // Render with slight transparency
         SDL.SetTextureAlphaMod(_tileAtlas, 180);
@@ -228,17 +221,20 @@ public unsafe class GameRenderer : IDisposable
     }
 
     /// <summary>
-    /// Sets the window scale (1x, 2x or 4x).
+    /// Sets the window scale (1x to 4x).
     /// </summary>
     public void SetWindowScale(int scale)
     {
         if (_window == null || _renderer == null) return;
 
+        bool rescaled = scale != _currentScale;
         _currentScale = scale;
+        OffsetX = OffsetY = 0;
         int newWidth = WindowWidth * scale / 2;  // Base is 2x
         int newHeight = LogicalHeight * scale / 2;
 
         SDL.SetWindowSize(_window, newWidth, newHeight);
+        if (rescaled) CentreWindow(newWidth, newHeight);
 
         // Set logical size so all rendering scales properly
         // The logical size stays at the base resolution, SDL handles the scaling
@@ -248,33 +244,102 @@ public unsafe class GameRenderer : IDisposable
     }
 
     /// <summary>
-    /// Shifts everything drawn after this call below the menu bar strip.
+    /// A window grows down and right from its corner, which puts 3x off the bottom of a 1080p
+    /// screen. Centre it instead, but never with the title bar above the top edge.
+    /// </summary>
+    private void CentreWindow(int width, int height)
+    {
+        SDLRect screen;
+        int top = 0, left = 0, bottom = 0, right = 0;
+        if (SDL.GetDisplayUsableBounds(SDL.GetWindowDisplayIndex(_window), &screen) != 0) return;
+        SDL.GetWindowBordersSize(_window, &top, &left, &bottom, &right); // zeros where unsupported
+        SDL.SetWindowPosition(_window,
+            screen.X + Math.Max(left, (screen.W - width) / 2),
+            screen.Y + Math.Max(top, (screen.H - height + top - bottom) / 2));
+    }
+
+    /// <summary>
+    /// Enters or leaves borderless fullscreen. The caller restores the window size after
+    /// leaving, since the menu bar has to be back first.
+    /// </summary>
+    public bool SetFullscreen(bool on)
+    {
+        if (_window == null) return false;
+        if (SDL.SetWindowFullscreen(_window, on ? (uint)SDLWindowFlags.FullscreenDesktop : 0) != 0)
+        {
+            Console.WriteLine($"Could not change fullscreen: {SDL.GetErrorS()}");
+            return false;
+        }
+        IsFullscreen = on;
+        _fittedTo = default;
+        return true;
+    }
+
+    /// <summary>
+    /// The largest whole-number art scale that fits a screen, and the logical size that makes
+    /// SDL use exactly that scale. SDL derives its scale from whichever axis is tighter, so at
+    /// least one axis has to divide evenly; a scale where neither does is skipped.
+    /// </summary>
+    public static (int Scale, int Width, int Height) FitScreen(int width, int height)
+    {
+        // The logical layout is drawn at 2x, hence the doubling.
+        int scale = Math.Max(1, Math.Min(width * 2 / WindowWidth, height * 2 / LogicalHeight));
+        while (width * 2 % scale != 0 && height * 2 % scale != 0)
+            scale--;
+        return (scale, width * 2 / scale, height * 2 / scale);
+    }
+
+    /// <summary>
+    /// Checked every frame: some window managers go fullscreen a few frames after being asked,
+    /// and the desktop resolution can change underneath us.
+    /// </summary>
+    private void FitFullscreen()
+    {
+        int w, h;
+        if (SDL.GetRendererOutputSize(_renderer, &w, &h) != 0 || w <= 0 || h <= 0 || _fittedTo == (w, h)) return;
+
+        _fittedTo = (w, h);
+        var fit = FitScreen(w, h);
+        OffsetX = Math.Max(0, (fit.Width - WindowWidth) / 2);
+        OffsetY = Math.Max(0, (fit.Height - LogicalHeight) / 2);
+        SDL.RenderSetLogicalSize(_renderer, fit.Width, fit.Height);
+        Console.WriteLine($"Fullscreen {w}x{h} at {fit.Scale}x");
+    }
+
+    /// <summary>The mouse position in game-area coordinates, for events that do not carry one.</summary>
+    public (int X, int Y) GetPointer()
+    {
+        int x, y;
+        float logicalX, logicalY;
+        SDL.GetMouseState(&x, &y);
+        SDL.RenderWindowToLogical(_renderer, x, y, &logicalX, &logicalY);
+        return ((int)logicalX - OffsetX, (int)logicalY - OffsetY - MenuBarHeight);
+    }
+
+    /// <summary>
+    /// Shifts everything drawn after this call below the menu bar strip, and to the middle of
+    /// the screen in fullscreen.
     ///
     /// The whole engine draws in coordinates that assume the window starts at the game area,
     /// and there are far too many of them to teach each one an offset. A viewport moves the
     /// lot in one go, and clips it, so a dropdown opening over the game is the only thing
-    /// that ever paints in the reserved rows. No-op on Windows, where nothing is reserved.
+    /// that ever paints in the reserved rows. No-op in a window on Windows, where nothing is
+    /// reserved.
     /// </summary>
     public void BeginGameArea()
     {
-        if (_renderer == null || MenuBarHeight == 0) return;
-        var area = new SDLRect { X = 0, Y = MenuBarHeight, W = WindowWidth, H = WindowHeight };
+        if (_renderer == null) return;
+        if (IsFullscreen) FitFullscreen();
+        if (MenuBarHeight == 0 && OffsetX == 0 && OffsetY == 0) return;
+        var area = new SDLRect { X = OffsetX, Y = OffsetY + MenuBarHeight, W = WindowWidth, H = WindowHeight };
         SDL.RenderSetViewport(_renderer, &area);
     }
 
     /// <summary>Restores the full window, so the menu bar can draw in the strip it reserved.</summary>
     public void EndGameArea()
     {
-        if (_renderer == null || MenuBarHeight == 0) return;
+        if (_renderer == null || (MenuBarHeight == 0 && OffsetX == 0 && OffsetY == 0)) return;
         SDL.RenderSetViewport(_renderer, null);
-    }
-
-    /// <summary>
-    /// Gets the current physical window size.
-    /// </summary>
-    public (int width, int height) GetPhysicalWindowSize()
-    {
-        return (WindowWidth * _currentScale / 2, LogicalHeight * _currentScale / 2);
     }
 
     public GameRenderer(GameData gameData)

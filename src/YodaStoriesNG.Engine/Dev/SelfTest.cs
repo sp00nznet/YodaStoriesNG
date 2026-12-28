@@ -33,6 +33,8 @@ public static class SelfTest
         failures += Check("menu bar keeps off user32 away from Windows", MenuBarStaysOffUser32);
         failures += Check("file filters convert for portable dialogs", FilterConvertsToExtensions);
         failures += Check("SDL menu bar works from the keyboard", MenuBarKeyboard);
+        failures += Check("fullscreen fits a whole-number scale", FullscreenFitsWholeScale);
+        failures += Check("difficulty scales enemy damage", DifficultyScalesDamage);
         failures += Check("paused actions keep their owner and entry context", PausedActionKeepsContext);
         failures += Check("hotspot toggles preserve map tiles", HotspotTogglesPreserveTiles);
         failures += Check("scripted travel requests a complete zone load", ScriptedTravelRequestsLoad);
@@ -379,14 +381,39 @@ public static class SelfTest
         menu.OnToggleSmoothMovement += () => menu.SmoothMovement = !menu.SmoothMovement;
         foreach (var key in new[] { Hexa.NET.SDL2.SDLKeyCode.F10,
             Hexa.NET.SDL2.SDLKeyCode.Right, Hexa.NET.SDL2.SDLKeyCode.Right,
-            Hexa.NET.SDL2.SDLKeyCode.Down, Hexa.NET.SDL2.SDLKeyCode.Down,
-            Hexa.NET.SDL2.SDLKeyCode.Down, Hexa.NET.SDL2.SDLKeyCode.Return })
+            Hexa.NET.SDL2.SDLKeyCode.Down, Hexa.NET.SDL2.SDLKeyCode.Down, Hexa.NET.SDL2.SDLKeyCode.Down,
+            Hexa.NET.SDL2.SDLKeyCode.Down, Hexa.NET.SDL2.SDLKeyCode.Down, Hexa.NET.SDL2.SDLKeyCode.Return })
         {
             var evt = new Hexa.NET.SDL2.SDLEvent { Type = (uint)Hexa.NET.SDL2.SDLEventType.Keydown };
             evt.Key.Keysym.Sym = (int)key;
             Assert(menu.HandleEvent(&evt), $"{key} was not consumed in Config");
         }
         Assert(menu.SmoothMovement, "Config did not toggle Smooth Movement");
+    }
+
+    private static void FullscreenFitsWholeScale()
+    {
+        foreach (var (w, h, expected) in new[] { (1920, 1080, 3), (2560, 1440, 5), (3840, 2160, 6),
+                                                 (1366, 768, 2), (1600, 900, 3), (1280, 1024, 2) })
+        {
+            var fit = Rendering.GameRenderer.FitScreen(w, h);
+            // What SDL_RenderSetLogicalSize will do with it, against a 2x layout.
+            double actual = 2 * Math.Min((double)w / fit.Width, (double)h / fit.Height);
+            Assert(fit.Scale == expected && Math.Abs(actual - expected) < 1e-9,
+                $"{w}x{h} came out at {fit.Scale}x ({actual})");
+            Assert(fit.Width >= Rendering.GameRenderer.WindowWidth && fit.Height >= Rendering.GameRenderer.WindowHeight,
+                $"{w}x{h} crops the game");
+        }
+    }
+
+    private static void DifficultyScalesDamage()
+    {
+        foreach (var (difficulty, hurt) in new[] { (CombatDifficulty.Easy, 5), (CombatDifficulty.Medium, 10), (CombatDifficulty.Hard, 20) })
+        {
+            var state = new GameState { Difficulty = difficulty };
+            state.Reset();
+            Assert(state.HurtHero(10) == hurt && state.Health == state.MaxHealth - hurt, $"{difficulty} took {state.MaxHealth - state.Health}");
+        }
     }
 
     /// <summary>

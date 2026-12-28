@@ -23,7 +23,8 @@ installer payload on the CD. Where exactly depends on how you own the game.
 ### From an installed copy
 
 Look in the install directory. You want the whole folder, not just the one file - the
-engine also reads the `sfx/` sounds and `bitmaps/` from alongside it.
+engine also reads the `sfx/` sounds and `bitmaps/` from alongside it. With only the data
+file the game runs silent, and says so when a new game starts.
 
 ```
 Yoda/

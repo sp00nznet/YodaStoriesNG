@@ -42,7 +42,8 @@ public unsafe partial class GameEngine : IDisposable
     private readonly string _dataPath;
     private bool _showingTitleScreen = true;
     private WorldSize _selectedWorldSize = WorldSize.Medium;
-    private int _graphicsScale = 2;  // 2x or 4x
+    private int _graphicsScale = 2;  // 1x to 4x
+    private string? _soundProblem;
 
     // Controller support
     private SDLGameController* _controller;
@@ -257,7 +258,7 @@ public unsafe partial class GameEngine : IDisposable
 
         InitializeActionExecutor();
 
-        LoadSounds(_dataPath);
+        LoadSounds(dataFilePath);
 
         // Initialize game controller support
         InitializeController();
@@ -265,7 +266,7 @@ public unsafe partial class GameEngine : IDisposable
         // Initialize UI components
         _titleScreen = new TitleScreen(_renderer.GetFont(), _gameData.StartupScreen, _gameData.Tiles, _gameData.GameType);
         _titleScreen.SetRenderer(_renderer.GetRenderer());
-        _titleScreen.OnStartGame += () => { _showingTitleScreen = false; StartNewGame(); };
+        _titleScreen.OnStartGame += StartNewGame;
 
         // Windows gets the real OS menu; everywhere else user32.dll does not exist, so the
         // SDL one draws into the strip GameRenderer reserves above the game area.
@@ -296,6 +297,8 @@ public unsafe partial class GameEngine : IDisposable
         _menuBar.OnEnableBot += EnableBot;
         _menuBar.OnDisableBot += DisableBot;
         _menuBar.OnSetScale += SetGraphicsScale;
+        _menuBar.OnToggleFullscreen += ToggleFullscreen;
+        _menuBar.OnSetDifficulty += SetDifficulty;
         _movementBindings = KeyBindings.Load();
         _smoothMovement = _smoothMovementRequested = _movementBindings.SmoothMovement;
         _state.SmoothMovementEnabled = _smoothMovement;
@@ -307,8 +310,15 @@ public unsafe partial class GameEngine : IDisposable
         _menuBar.OnShowAbout += ShowAboutDialog;
         _menuBar.OnShowHighScores += ShowHighScores;
         _menuBar.OnHideMenuBar += () => SetMenuBarVisible(false);
-        if (KeyBindings.Load().HideMenuBar)
-            SetMenuBarVisible(false);
+        _menuBar.Difficulty = _state.Difficulty = _movementBindings.Difficulty;
+        // The docs capture harness wants the same window whatever this player last chose.
+        if (!Dev.Capture.Enabled)
+            _graphicsScale = Math.Clamp(_movementBindings.GraphicsScale, 1, 4);
+        _renderer.SetWindowScale(_graphicsScale);
+        if (_movementBindings.HideMenuBar)
+            ApplyMenuBar(false);
+        if (_movementBindings.Fullscreen && !Dev.Capture.Enabled)
+            SetFullscreen(true);
 
         // Initialize controls window, about window, and score window
         _controlsWindow = new ControlsWindow();
@@ -325,8 +335,12 @@ public unsafe partial class GameEngine : IDisposable
             new(() => $"World Size: {_selectedWorldSize}",
                 () => _selectedWorldSize = _selectedWorldSize == WorldSize.XtraLarge ? WorldSize.Small : _selectedWorldSize + 1,
                 KeepOpen: true),
+            new(() => $"Difficulty: {_state.Difficulty}",
+                () => SetDifficulty(_state.Difficulty == CombatDifficulty.Hard ? CombatDifficulty.Easy : _state.Difficulty + 1),
+                KeepOpen: true),
             new(() => $"Graphics Scale: {_graphicsScale}x",
-                () => SetGraphicsScale(_graphicsScale switch { 1 => 2, 2 => 4, _ => 1 }), KeepOpen: true),
+                () => SetGraphicsScale(_graphicsScale % 4 + 1), KeepOpen: true),
+            new(() => $"Fullscreen: {(_renderer?.IsFullscreen == true ? "On" : "Off")}", ToggleFullscreen, KeepOpen: true),
             new(() => $"Smooth Movement: {(_smoothMovementRequested ? "On" : "Off")}",
                 () => SetSmoothMovement(!_smoothMovementRequested), KeepOpen: true),
             new(() => $"Sound: {(_sounds?.IsMuted == false ? "On" : "Off")}", () => _sounds?.ToggleMute(), KeepOpen: true),
@@ -349,17 +363,62 @@ public unsafe partial class GameEngine : IDisposable
     /// <summary>Shows or hides the menu bar on every platform, and remembers the choice.</summary>
     private void SetMenuBarVisible(bool visible)
     {
+        if (visible) SetFullscreen(false); // fullscreen has no menu bar
         if (_menuBar == null || _menuBar.Visible == visible) return;
-        _menuBar.Close();
-        _menuBar.Visible = visible;
-        _renderer?.SetMenuBarStrip(visible);
-
-        var settings = KeyBindings.Load();
-        settings.HideMenuBar = !visible;
-        settings.Save();
+        ApplyMenuBar(visible);
+        SaveSetting(settings => settings.HideMenuBar = !visible);
 
         if (!visible)
             _messages.ShowMessage("Menu bar hidden - F10 or the pause menu brings it back", MessageType.System);
+    }
+
+    private void ApplyMenuBar(bool visible)
+    {
+        if (_menuBar == null) return;
+        _menuBar.Close();
+        _menuBar.Visible = visible;
+        _renderer?.SetMenuBarStrip(visible);
+    }
+
+    /// <summary>
+    /// Changes one remembered setting. The controls window holds its own copy of the file and
+    /// writes all of it when a key is rebound, so it has to hear about the change as well.
+    /// </summary>
+    private void SaveSetting(System.Action<KeyBindings> change)
+    {
+        var settings = KeyBindings.Load();
+        change(settings);
+        settings.Save();
+        if (_controlsWindow != null) change(_controlsWindow.GetKeyBindings());
+    }
+
+    private void ToggleFullscreen() => SetFullscreen(_renderer?.IsFullscreen != true);
+
+    /// <summary>
+    /// Borderless fullscreen at the largest whole-number scale. The menu bar is put away for
+    /// the duration - the Windows one would take rows out of the screen - without touching the
+    /// player's own choice about it.
+    /// </summary>
+    private void SetFullscreen(bool on)
+    {
+        if (_renderer == null || _renderer.IsFullscreen == on) return;
+
+        if (on) ApplyMenuBar(false);
+        bool changed = _renderer.SetFullscreen(on);
+        if (!_renderer.IsFullscreen) ApplyMenuBar(!KeyBindings.Load().HideMenuBar);
+        if (!changed) return;
+
+        ClearItemDrag();
+        SaveSetting(settings => settings.Fullscreen = on);
+        if (on) _messages.ShowMessage("Fullscreen - F11 or Esc to leave", MessageType.System);
+    }
+
+    private void SetDifficulty(CombatDifficulty difficulty)
+    {
+        _state.Difficulty = difficulty;
+        if (_menuBar != null) _menuBar.Difficulty = difficulty;
+        SaveSetting(settings => settings.Difficulty = difficulty);
+        _messages.ShowMessage($"Combat difficulty: {difficulty}", MessageType.System);
     }
 
     private void ShowAboutDialog()
@@ -374,8 +433,10 @@ public unsafe partial class GameEngine : IDisposable
 
     private void SetGraphicsScale(int scale)
     {
+        SetFullscreen(false); // a scale is a window size
         _graphicsScale = scale;
         _renderer?.SetWindowScale(scale);
+        SaveSetting(settings => settings.GraphicsScale = scale);
         _messages.ShowMessage($"Graphics scale set to {scale}x", MessageType.System);
     }
 
@@ -408,16 +469,23 @@ public unsafe partial class GameEngine : IDisposable
     }
 
     /// <summary>Each game has its own SNDS table and files, so a new data file means new sounds.</summary>
-    private void LoadSounds(string dataPath)
+    private void LoadSounds(string dataFilePath)
     {
+        // The sounds sit beside the data file that was opened, which need not be in _dataPath:
+        // the player may have picked it in the file dialog. GetFullPath because a bare
+        // "YODESK.DTA" has an empty directory name.
+        var dataPath = Path.GetDirectoryName(Path.GetFullPath(dataFilePath))!;
         bool muted = _sounds?.IsMuted ?? false;
         _sounds?.Dispose();
 
         _sounds = new SoundManager(dataPath) { IsMuted = muted };
-        _sounds.Initialize();
+        bool hasDevice = _sounds.Initialize();
 
         int loaded = _gameData!.Sounds.Count(sound => _sounds.LoadSound(sound.Id, sound.FileName));
         Console.WriteLine($"Loaded {loaded} of {_gameData.Sounds.Count} sounds");
+        _soundProblem = !hasDevice ? "No sound: no audio device found"
+            : loaded == 0 ? $"No sound: no sound files next to {Path.GetFileName(dataFilePath)}"
+            : null;
     }
 
     private void ReloadGameData(string dataFilePath)
@@ -451,7 +519,7 @@ public unsafe partial class GameEngine : IDisposable
             // Each game has its own palette; switch before the atlas is rebuilt from it
             Palette.SetGameType(_gameData.GameType);
             _renderer?.RecreateTileAtlas(_gameData);
-            LoadSounds(Path.GetDirectoryName(dataFilePath) ?? _dataPath);
+            LoadSounds(dataFilePath);
 
             // Reset state
             _state.Reset();
@@ -551,6 +619,9 @@ public unsafe partial class GameEngine : IDisposable
             _messages.ShowMessage("Failed to load save file", MessageType.System);
             return;
         }
+
+        // From the title screen there is no world generator yet for the save to fill in.
+        if (_showingTitleScreen) StartNewGame();
 
         // Finish the outgoing visit before applying another game's collection flags.
         CancelSmoothMovement();
@@ -727,6 +798,7 @@ public unsafe partial class GameEngine : IDisposable
     /// </summary>
     public void StartNewGame()
     {
+        _showingTitleScreen = false; // the menu bar works over the title screen too
         _localPuzzleCache.Clear();_puzzleDataFingerprint=null;
         _bot?.Stop();
         CancelSmoothMovement();
@@ -781,6 +853,8 @@ public unsafe partial class GameEngine : IDisposable
         // Indiana Jones has no Yoda: the mission is handed over at the start.
         _messages.ShowMessage(_gameData!.GameType == GameType.IndianaJones
             ? world.Mission?.Description ?? "" : "Find Yoda to receive your mission.", MessageType.System);
+        if (_soundProblem != null)
+            _messages.ShowMessage(_soundProblem, MessageType.System);
 
         // Load the starting zone (from Dagobah or landing zone)
         var startZoneId = world.StartingZoneId;
@@ -1256,6 +1330,14 @@ public unsafe partial class GameEngine : IDisposable
                 continue;
             }
 
+            // The title screen swallows every key, so catch this one before it.
+            if (_showingTitleScreen && (SDLEventType)evt.Type == SDLEventType.Keydown &&
+                evt.Key.WindowID == _renderer.GetWindowID() && evt.Key.Keysym.Sym == (int)SDLKeyCode.F11)
+            {
+                ToggleFullscreen();
+                continue;
+            }
+
             // The menu bar goes first, and on the title screen too - New Game lives in it.
             // It owns the reserved strip and so wants raw window coordinates; everything
             // after it thinks in game-area coordinates, hence the shift.
@@ -1388,9 +1470,8 @@ public unsafe partial class GameEngine : IDisposable
                 case SDLEventType.Mousewheel:
                     // Scroll inventory when mouse wheel is used
                     // Get current mouse position to check if over sidebar
-                    int mouseX, mouseY;
-                    SDL.GetMouseState(&mouseX, &mouseY);
-                    if (_renderer != null && _renderer.IsPointOverSidebar(mouseX, mouseY))
+                    var pointer = _renderer.GetPointer();
+                    if (_renderer.IsPointOverSidebar(pointer.X, pointer.Y))
                     {
                         if (evt.Wheel.Y > 0)
                             _renderer.ScrollInventoryUp();
@@ -1798,8 +1879,19 @@ public unsafe partial class GameEngine : IDisposable
                 _zoneEditor?.Toggle();
                 break;
 
+            case (int)SDLKeyCode.F11:
+                ToggleFullscreen();
+                break;
+
+            case (int)SDLKeyCode.F12:
+                SetGraphicsScale(3);
+                break;
+
             case SDLK_ESCAPE:
-                _isRunning = false;
+                if (_renderer?.IsFullscreen == true)
+                    SetFullscreen(false);
+                else
+                    _isRunning = false;
                 break;
 
             case SDLK_UP:
@@ -4533,12 +4625,12 @@ public unsafe partial class GameEngine : IDisposable
                     if (dist <= npc.AttackRange && (!_smoothMovement || _playerStep == null && !_npcSteps.ContainsKey(npc)))
                     {
                         npc.ActionTimer = 0;
-                        _state.Health -= npc.Damage;
+                        int hurt = _state.HurtHero(npc.Damage);
                         _state.DamageFlashTimer = 1.0;  // Trigger damage flash
                         _sounds?.PlaySound(SoundManager.Hurt);
 
                         var attackerName = GetCharacterName(npc.CharacterId) ?? "Enemy";
-                        _messages.ShowCombat($"{attackerName} hits you! (-{npc.Damage} HP)");
+                        _messages.ShowCombat($"{attackerName} hits you! (-{hurt} HP)");
                     }
                 }
             }
@@ -4686,10 +4778,10 @@ public unsafe partial class GameEngine : IDisposable
             {
                 if (_smoothMovement ? ProjectileTouches(projectile, PlayerRenderPosition) : tileX == _state.PlayerX && tileY == _state.PlayerY)
                 {
-                    _state.Health -= projectile.Damage;
+                    int hurt = _state.HurtHero(projectile.Damage);
                     _state.DamageFlashTimer = 1.0;
                     _sounds?.PlaySound(SoundManager.Hurt);
-                    _messages.ShowCombat($"Shot! (-{projectile.Damage} HP)");
+                    _messages.ShowCombat($"Shot! (-{hurt} HP)");
                     projectile.IsActive = false;
                 }
             }
@@ -5083,22 +5175,26 @@ public unsafe partial class GameEngine : IDisposable
 
     /// <summary>
     /// Moves a mouse event from window coordinates into the game area, which starts below
-    /// the menu bar strip. Everything downstream of the menu bar hit-tests against a layout
-    /// that assumes the game starts at y=0, so this is the one place that knows otherwise.
+    /// the menu bar strip and is centred in fullscreen. Everything downstream of the menu bar hit-tests against a layout
+    /// that assumes the game starts at (0,0), so this is the one place that knows otherwise.
     /// </summary>
-    private static void ShiftPointerIntoGameArea(SDLEvent* evt)
+    private void ShiftPointerIntoGameArea(SDLEvent* evt)
     {
-        if (Rendering.GameRenderer.MenuBarHeight == 0)
-            return;
+        int dx = GameRenderer.OffsetX, dy = GameRenderer.OffsetY + GameRenderer.MenuBarHeight;
+        uint window = _renderer!.GetWindowID(); // the tool windows have no strip or offset
 
         switch ((SDLEventType)evt->Type)
         {
             case SDLEventType.Mousebuttondown:
             case SDLEventType.Mousebuttonup:
-                evt->Button.Y -= (int)Rendering.GameRenderer.MenuBarHeight;
+                if (evt->Button.WindowID != window) return;
+                evt->Button.X -= dx;
+                evt->Button.Y -= dy;
                 break;
             case SDLEventType.Mousemotion:
-                evt->Motion.Y -= (int)Rendering.GameRenderer.MenuBarHeight;
+                if (evt->Motion.WindowID != window) return;
+                evt->Motion.X -= dx;
+                evt->Motion.Y -= dy;
                 break;
         }
     }

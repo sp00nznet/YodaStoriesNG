@@ -1,5 +1,8 @@
 namespace YodaStoriesNG.Engine.Game;
 
+/// <summary>How hard enemies hit, independent of world size.</summary>
+public enum CombatDifficulty { Easy, Medium, Hard }
+
 /// <summary>
 /// World size affects the number of puzzles and complexity.
 /// </summary>

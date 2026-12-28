@@ -62,7 +62,7 @@ What this adds on top of the original, or brings to platforms it never ran on:
   original Small, Medium and Large. [PLAYING.md](docs/PLAYING.md#world-sizes)
 - **Xbox controller support** - any SDL gamepad, hot-plugged, with analogue movement and
   weapon cycling on the bumpers. [PLAYING.md](docs/PLAYING.md#controller)
-- **An in-game pause menu** - save, load, new game, world size, scale, sound and the bot,
+- **An in-game pause menu** - save, load, new game, world size, difficulty, scale, sound and the bot,
   all reachable from a controller without touching a mouse.
 - **A hideable menu bar** - put it away on Windows, Linux or macOS and play from the pause
   menu; `F10` brings it back.
@@ -74,7 +74,9 @@ What this adds on top of the original, or brings to platforms it never ran on:
   regenerated, with a built-in editor.
 - **Smooth movement** - optional: hero and enemies glide between tiles in eight directions
   with a following camera. Off by default, under Config. [PLAYING.md](docs/PLAYING.md#smooth-movement)
-- **1x / 2x / 4x scaling** and rebindable keys.
+- **1x to 4x scaling, whole-number fullscreen** and rebindable keys.
+- **Combat difficulty** - Easy, Medium or Hard with any world size.
+  [PLAYING.md](docs/PLAYING.md#combat-difficulty)
 - **Six debug tools** for pulling the data file apart - see [Look inside it](#look-inside-it).
 
 ## How it works

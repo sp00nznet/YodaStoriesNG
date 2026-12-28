@@ -41,11 +41,7 @@ public unsafe partial class GameEngine
         _smoothMovementRequested = enabled;
         ApplyPendingMovementMode();
         if (_menuBar != null) _menuBar.SmoothMovement = enabled;
-        var settings = KeyBindings.Load();
-        settings.SmoothMovement = enabled;
-        settings.Save();
-        // The controls window keeps its own copy; preserve this setting when rebinding.
-        if (_controlsWindow != null) _controlsWindow.GetKeyBindings().SmoothMovement = enabled;
+        SaveSetting(settings => settings.SmoothMovement = enabled);
     }
 
     private void ApplyPendingMovementMode()

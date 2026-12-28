@@ -155,7 +155,10 @@ as if it were a `.dta` used to produce colours that pulsed in the wrong places.
 
 **The window is 796x576 logically**, of which 576x576 is the 18x18-tile play area at 2x
 scale and 220 is the HUD sidebar. `SDL_RenderSetLogicalSize` handles scaling, so switching
-between 1x, 2x and 4x resizes the OS window and changes nothing else in the code.
+between 1x, 2x, 3x and 4x resizes the OS window and changes nothing else in the code. It
+converts mouse events too, so pointer code must not apply the scale again. Fullscreen picks
+a larger logical size that comes out at a whole-number scale (`GameRenderer.FitScreen`) and
+centres the game in it with a viewport.
 
 ---
 

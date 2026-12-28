@@ -28,7 +28,7 @@ public unsafe class MenuBar : IMenuBar
     private int _openMenu = -1;
     private int _hoveredItem = -1;
 
-    private sealed record Item(string Label, Action? Run);
+    private sealed record Item(string Label, Action? Run, Func<bool>? Checked = null);
 
     private sealed class Menu
     {
@@ -52,6 +52,9 @@ public unsafe class MenuBar : IMenuBar
     public event Action? OnEnableBot;
     public event Action? OnDisableBot;
     public event Action<int>? OnSetScale;
+    public event Action? OnToggleFullscreen;
+    public event Action<CombatDifficulty>? OnSetDifficulty;
+    public CombatDifficulty Difficulty { get; set; } = CombatDifficulty.Medium;
     public event Action? OnToggleSmoothMovement;
     public bool SmoothMovement { get; set; }
     public event Action? OnShowKeyboardControls;
@@ -83,6 +86,10 @@ public unsafe class MenuBar : IMenuBar
                     new Item("New Game: Large", () => OnNewGame?.Invoke(WorldSize.Large)),
                     new Item("New Game: X-tra Large", () => OnNewGame?.Invoke(WorldSize.XtraLarge)),
                     Divider(),
+                    DifficultyItem(CombatDifficulty.Easy),
+                    DifficultyItem(CombatDifficulty.Medium),
+                    DifficultyItem(CombatDifficulty.Hard),
+                    Divider(),
                     new Item("Save Game", () => OnSaveGame?.Invoke()),
                     new Item("Save As...", () => OnSaveGameAs?.Invoke()),
                     new Item("Load Game", () => OnLoadGame?.Invoke()),
@@ -112,7 +119,9 @@ public unsafe class MenuBar : IMenuBar
                 {
                     new Item("Graphics: 1x Scale (F5)", () => OnSetScale?.Invoke(1)),
                     new Item("Graphics: 2x Scale (F6)", () => OnSetScale?.Invoke(2)),
+                    new Item("Graphics: 3x Scale (F12)", () => OnSetScale?.Invoke(3)),
                     new Item("Graphics: 4x Scale (F7)", () => OnSetScale?.Invoke(4)),
+                    new Item("Fullscreen (F11)", () => OnToggleFullscreen?.Invoke()),
                     new Item("Smooth Movement: Off", () => OnToggleSmoothMovement?.Invoke()),
                     Divider(),
                     new Item("Keyboard Controls", () => OnShowKeyboardControls?.Invoke()),
@@ -134,6 +143,9 @@ public unsafe class MenuBar : IMenuBar
             },
         };
     }
+
+    private Item DifficultyItem(CombatDifficulty difficulty) =>
+        new($"Difficulty: {difficulty}", () => OnSetDifficulty?.Invoke(difficulty), () => Difficulty == difficulty);
 
     private static Item Divider() => new("-", null);
 
@@ -401,7 +413,7 @@ public unsafe class MenuBar : IMenuBar
             }
 
             byte shade = i == _hoveredItem ? (byte)255 : (byte)200;
-            _font.RenderText(_renderer, (menu.Items[i].Label.StartsWith("Smooth Movement:") ? $"Smooth Movement: {(SmoothMovement ? "On" : "Off")}" : menu.Items[i].Label), menu.X + 10, y + 5, 1, shade, shade, shade, 255);
+            _font.RenderText(_renderer, (menu.Items[i].Label.StartsWith("Smooth Movement:") ? $"Smooth Movement: {(SmoothMovement ? "On" : "Off")}" : menu.Items[i].Label) + (menu.Items[i].Checked?.Invoke() == true ? " *" : ""), menu.X + 10, y + 5, 1, shade, shade, shade, 255);
         }
     }
 

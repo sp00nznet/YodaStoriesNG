@@ -20,6 +20,12 @@ public class KeyBindings
 
     public bool SmoothMovement { get; set; }
 
+    public int GraphicsScale { get; set; } = 2;
+
+    public bool Fullscreen { get; set; }
+
+    public CombatDifficulty Difficulty { get; set; } = CombatDifficulty.Medium;
+
     // Action names (used as keys in the dictionary)
     public const string MoveUp = "MoveUp";
     public const string MoveDown = "MoveDown";

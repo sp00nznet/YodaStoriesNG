@@ -60,6 +60,7 @@ public unsafe class NativeMenuBar : IMenuBar
     private const int ID_FILE_SAVE_AS = 1006;
     private const int ID_FILE_LOAD = 1007;
     private const int ID_FILE_EXIT = 1008;
+    private const int ID_FILE_DIFFICULTY = 1010; // + CombatDifficulty
 
     private const int ID_DEBUG_ASSET_VIEWER = 2001;
     private const int ID_DEBUG_SCRIPT_EDITOR = 2002;
@@ -77,6 +78,8 @@ public unsafe class NativeMenuBar : IMenuBar
     private const int ID_CONFIG_SELECT_DATA = 3006;
     private const int ID_CONFIG_HIDE_MENU = 3007;
     private const int ID_CONFIG_SMOOTH_MOVEMENT = 3008;
+    private const int ID_CONFIG_SCALE_3X = 3009;
+    private const int ID_CONFIG_FULLSCREEN = 3010;
 
     private const int ID_ABOUT_ABOUT = 4001;
     private const int ID_ABOUT_HIGHSCORES = 4002;
@@ -98,6 +101,20 @@ public unsafe class NativeMenuBar : IMenuBar
     public event Action? OnEnableBot;
     public event Action? OnDisableBot;
     public event Action<int>? OnSetScale;
+    public event Action? OnToggleFullscreen;
+    public event Action<CombatDifficulty>? OnSetDifficulty;
+    private CombatDifficulty _difficulty = CombatDifficulty.Medium;
+    public CombatDifficulty Difficulty
+    {
+        get => _difficulty;
+        set
+        {
+            _difficulty = value;
+            if (!OperatingSystem.IsWindows() || _hMenu == IntPtr.Zero) return;
+            foreach (var level in Enum.GetValues<CombatDifficulty>())
+                CheckMenuItem(_hMenu, (uint)(ID_FILE_DIFFICULTY + (int)level), level == value ? 0x00000008u : 0u);
+        }
+    }
     public event Action? OnToggleSmoothMovement;
     [DllImport("user32.dll")]
     private static extern uint CheckMenuItem(IntPtr menu, uint id, uint flags);
@@ -192,6 +209,9 @@ public unsafe class NativeMenuBar : IMenuBar
         AppendMenuW(fileMenu, MF_STRING, (UIntPtr)ID_FILE_NEW_LARGE, "New Game: Large");
         AppendMenuW(fileMenu, MF_STRING, (UIntPtr)ID_FILE_NEW_XLARGE, "New Game: X-tra Large");
         AppendMenuW(fileMenu, MF_SEPARATOR, UIntPtr.Zero, "");
+        foreach (var level in Enum.GetValues<CombatDifficulty>())
+            AppendMenuW(fileMenu, MF_STRING, (UIntPtr)(uint)(ID_FILE_DIFFICULTY + (int)level), $"Difficulty: {level}");
+        AppendMenuW(fileMenu, MF_SEPARATOR, UIntPtr.Zero, "");
         AppendMenuW(fileMenu, MF_STRING, (UIntPtr)ID_FILE_SAVE, "Save Game");
         AppendMenuW(fileMenu, MF_STRING, (UIntPtr)ID_FILE_SAVE_AS, "Save As...");
         AppendMenuW(fileMenu, MF_STRING, (UIntPtr)ID_FILE_LOAD, "Load Game");
@@ -215,7 +235,9 @@ public unsafe class NativeMenuBar : IMenuBar
         var configMenu = CreatePopupMenu();
         AppendMenuW(configMenu, MF_STRING, (UIntPtr)ID_CONFIG_SCALE_1X, "Graphics: 1x Scale (F5)");
         AppendMenuW(configMenu, MF_STRING, (UIntPtr)ID_CONFIG_SCALE_2X, "Graphics: 2x Scale (F6)");
+        AppendMenuW(configMenu, MF_STRING, (UIntPtr)ID_CONFIG_SCALE_3X, "Graphics: 3x Scale (F12)");
         AppendMenuW(configMenu, MF_STRING, (UIntPtr)ID_CONFIG_SCALE_4X, "Graphics: 4x Scale (F7)");
+        AppendMenuW(configMenu, MF_STRING, (UIntPtr)ID_CONFIG_FULLSCREEN, "Fullscreen (F11)");
         AppendMenuW(configMenu, MF_STRING, (UIntPtr)ID_CONFIG_SMOOTH_MOVEMENT, "Smooth Movement");
         AppendMenuW(configMenu, MF_SEPARATOR, UIntPtr.Zero, "");
         AppendMenuW(configMenu, MF_STRING, (UIntPtr)ID_CONFIG_KEYBOARD, "Keyboard Controls");
@@ -288,6 +310,9 @@ public unsafe class NativeMenuBar : IMenuBar
             case ID_FILE_NEW_XLARGE:
                 OnNewGame?.Invoke(WorldSize.XtraLarge);
                 return true;
+            case >= ID_FILE_DIFFICULTY and <= ID_FILE_DIFFICULTY + (int)CombatDifficulty.Hard:
+                OnSetDifficulty?.Invoke((CombatDifficulty)(commandId - ID_FILE_DIFFICULTY));
+                return true;
             case ID_FILE_SAVE:
                 OnSaveGame?.Invoke();
                 return true;
@@ -333,6 +358,12 @@ public unsafe class NativeMenuBar : IMenuBar
                 return true;
             case ID_CONFIG_SCALE_2X:
                 OnSetScale?.Invoke(2);
+                return true;
+            case ID_CONFIG_SCALE_3X:
+                OnSetScale?.Invoke(3);
+                return true;
+            case ID_CONFIG_FULLSCREEN:
+                OnToggleFullscreen?.Invoke();
                 return true;
             case ID_CONFIG_SCALE_4X:
                 OnSetScale?.Invoke(4);

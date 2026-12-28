@@ -27,6 +27,9 @@ public unsafe interface IMenuBar : IDisposable
     event Action? OnEnableBot;
     event Action? OnDisableBot;
     event Action<int>? OnSetScale;
+    event Action? OnToggleFullscreen;
+    event Action<CombatDifficulty>? OnSetDifficulty;
+    CombatDifficulty Difficulty { get; set; }
     event Action? OnToggleSmoothMovement;
     bool SmoothMovement { get; set; }
     event Action? OnShowKeyboardControls;

@@ -85,7 +85,7 @@ steps finish. Saves keep committed tile positions, so loading starts at a tile c
 | `X` | Board the X-Wing and travel. Only works where a vehicle is parked. |
 | `M` | Mute or unmute sound. |
 | `R` | Abandon this world and generate a new one. |
-| `Esc` | Quit. |
+| `Esc` | Quit, or leave fullscreen. |
 
 ### Debug and tools
 
@@ -95,7 +95,8 @@ steps finish. Saves keep committed tile positions, so loading starts at a tile c
 | `F2` | Map Viewer window. |
 | `F3` | Script Editor window. |
 | `F4` | Asset Viewer window. |
-| `F5` / `F6` / `F7` | Window scale 1x / 2x / 4x. |
+| `F5` / `F6` / `F12` / `F7` | Window scale 1x / 2x / 3x / 4x. Remembered. |
+| `F11` | Fullscreen, at the largest whole-number scale that fits. `F11` or `Esc` leaves it. Remembered. |
 | `F8` | Save Game Editor window. |
 | `F9` | Zone Editor window. |
 | `B` | Toggle the mission bot - it plays for you. |
@@ -128,8 +129,8 @@ time - the engine picks it up and says so on screen.
 | Any button | Start the game from the title screen |
 
 **The pause menu** is the controller's way into everything the menu bar does. It pauses
-the game and offers Resume, Save and Load, New Game, and toggles for world size, graphics
-scale, sound, the mission bot and the menu bar, plus Controller Controls, High Scores and
+the game and offers Resume, Save and Load, New Game, and toggles for world size,
+difficulty, graphics scale, fullscreen, sound, the mission bot and the menu bar, plus Controller Controls, High Scores and
 Quit. The
 D-pad or left stick moves, `A` picks, `B` or `Start` closes it. The arrow keys, `Enter`
 and `Esc` work too.
@@ -146,9 +147,9 @@ Every platform gets the same four menus.
 
 | Menu | Contents |
 |---|---|
-| **File** | New Game at each of the four world sizes; Save Game; Save As...; Load Game; Exit |
+| **File** | New Game at each of the four world sizes; Difficulty; Save Game; Save As...; Load Game; Exit |
 | **Debug** | Asset Viewer (F4), Script Editor (F3), Map Viewer (F2), Save Editor (F8), Zone Editor (F9), Enable/Disable Bot |
-| **Config** | Graphics scale 1x/2x/4x, Keyboard Controls, Controller Controls, Select Data File... |
+| **Config** | Graphics scale 1x/2x/3x/4x, Fullscreen, Keyboard Controls, Controller Controls, Select Data File... |
 | **About** | About, High Scores |
 
 Windows draws them with a real native menu bar, outside the window at the OS's own DPI
@@ -196,6 +197,19 @@ chain together, and the scoring curve.
 
 How that grid becomes a world is [WORLD-GENERATION.md](WORLD-GENERATION.md).
 
+### Combat difficulty
+
+Also on the **File** menu, and separate from world size, so any difficulty goes with any
+world. It takes effect at once, even mid-game, and is remembered.
+
+| Difficulty | Damage you take | Score |
+|---|---|---|
+| Easy | Half | 30 |
+| Medium | The default | 50 |
+| Hard | Double | 100 |
+
+The original has a slider here. These are its quarter, half and full positions.
+
 ---
 
 ## The fifteen-mission cycle
@@ -221,7 +235,7 @@ Quotient** (Indiana Jones) out of 500, from four components:
 |---|---|---|
 | Time Bonus | 200 | Full marks under `5 x world-size-number` minutes, then -20 per further minute. Medium gives you 10 free minutes. |
 | Puzzles Solved | 100 | Percentage of the world's puzzle sectors you actually solved. |
-| Difficulty | 100 | Currently mirrors Puzzles Solved. |
+| Difficulty | 100 | 30 on Easy, 50 on Medium, 100 on Hard - whatever is set when you finish. |
 | Exploration | 100 | Zones visited against `world-size-number x 10` expected. |
 
 The exact arithmetic is `GameState.CalculateScore()` in

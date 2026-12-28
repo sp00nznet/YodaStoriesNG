@@ -57,6 +57,27 @@ public class GameState
     // Score tracking
     public DateTime GameStartTime { get; set; } = DateTime.Now;
     public WorldSize WorldSize { get; set; } = WorldSize.Medium;
+
+    /// <summary>A player setting, so Reset leaves it alone and saves do not carry it.</summary>
+    public CombatDifficulty Difficulty { get; set; } = CombatDifficulty.Medium;
+
+    /// <summary>
+    /// Takes an enemy hit off the hero's health and returns what it cost. The original's
+    /// slider divides damage by floor(100 / difficulty) (WebFun hero.ts), so Hard hurts twice
+    /// as much as Medium and Easy half as much.
+    /// </summary>
+    public int HurtHero(int damage)
+    {
+        damage = Difficulty switch
+        {
+            CombatDifficulty.Easy => (damage + 1) / 2,
+            CombatDifficulty.Hard => damage * 2,
+            _ => damage,
+        };
+        Health -= damage;
+        return damage;
+    }
+
     public int TotalSectors { get; set; } = 0;  // Total puzzle sectors in this world
 
     // Game flags
@@ -180,8 +201,13 @@ public class GameState
             : 100;
         puzzleScore = Math.Min(100, puzzleScore);
 
-        // Difficulty (100 points max - same as puzzle completion for now)
-        int difficultyScore = puzzleScore;
+        // Difficulty (100 points max), the original's ceil(slider / 10) steps at 25, 50 and 100
+        int difficultyScore = Difficulty switch
+        {
+            CombatDifficulty.Easy => 30,
+            CombatDifficulty.Hard => 100,
+            _ => 50,
+        };
 
         // Exploration (100 points max - percentage of zones visited vs world size)
         int expectedZones = worldSizeValue * 10; // Rough estimate
