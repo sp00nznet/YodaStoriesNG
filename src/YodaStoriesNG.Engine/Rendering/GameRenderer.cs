@@ -282,8 +282,8 @@ public unsafe class GameRenderer : IDisposable
     /// </summary>
     public static (int Scale, int Width, int Height) FitScreen(int width, int height)
     {
-        // The logical layout is drawn at 2x, hence the doubling.
-        int scale = Math.Max(1, Math.Min(width * 2 / WindowWidth, height * 2 / LogicalHeight));
+        // The logical layout is drawn at 2x, hence the doubling. No menu bar strip in fullscreen.
+        int scale = Math.Max(1, Math.Min(width * 2 / WindowWidth, height * 2 / WindowHeight));
         while (width * 2 % scale != 0 && height * 2 % scale != 0)
             scale--;
         return (scale, width * 2 / scale, height * 2 / scale);
@@ -301,7 +301,7 @@ public unsafe class GameRenderer : IDisposable
         _fittedTo = (w, h);
         var fit = FitScreen(w, h);
         OffsetX = Math.Max(0, (fit.Width - WindowWidth) / 2);
-        OffsetY = Math.Max(0, (fit.Height - LogicalHeight) / 2);
+        OffsetY = Math.Max(0, (fit.Height - WindowHeight) / 2);
         SDL.RenderSetLogicalSize(_renderer, fit.Width, fit.Height);
         Console.WriteLine($"Fullscreen {w}x{h} at {fit.Scale}x");
     }
