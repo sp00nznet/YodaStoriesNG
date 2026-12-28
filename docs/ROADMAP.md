@@ -57,15 +57,6 @@ It searches Dagobah zones' hotspots for R2-D2 but not their `IZAX` monsters, whi
 he usually is, so most runs log `Could not find R2D2 anywhere on Dagobah!` and set off
 without the locator.
 
-### Capture harness loses the D3D device after the tool windows
-
-**Where:** `src/YodaStoriesNG.Engine/Dev/Capture.cs`
-
-After the capture timeline opens and closes the tool windows, every later capture of the
-main window fails with `RenderReadPixels failed: GetRenderTargetData(): DEVICELOST`. That
-is why `r2d2-help.png` has not regenerated. The pause-menu shot is taken before the tool
-windows for this reason. The game itself keeps rendering; only readback breaks.
-
 ### `Wait` does not wait
 
 **Where:** `src/YodaStoriesNG.Engine/Game/ActionExecutor.cs`

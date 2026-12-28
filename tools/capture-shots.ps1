@@ -79,6 +79,9 @@ $dll = Join-Path $project 'bin/Release/net8.0/YodaStoriesNG.Engine.dll'
 Remove-Item -Recurse -Force $frames -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $frames | Out-Null
 $env:YSNG_CAPTURE_DIR = $frames
+# Direct3D 9, SDL's default on Windows, loses its device once the tool windows have closed,
+# and every readback after that fails.
+$env:SDL_RENDER_DRIVER = 'direct3d11'
 
 Write-Host '==> Capturing Yoda Stories (~45s, windows will open and close)' -ForegroundColor Cyan
 dotnet $dll $YodaData | Select-String '^\[capture\]' | Select-Object -Last 1
@@ -88,7 +91,7 @@ if ($haveIndy) {
     dotnet $dll $IndyData | Select-String '^\[capture\]' | Select-Object -Last 1
 }
 
-Remove-Item Env:\YSNG_CAPTURE_DIR
+Remove-Item Env:\YSNG_CAPTURE_DIR, Env:\SDL_RENDER_DRIVER
 
 # --- 3. Convert ---------------------------------------------------------------
 Write-Host '==> Converting to PNG / GIF' -ForegroundColor Cyan
@@ -129,7 +132,7 @@ Convert-Gif 'yoda-hero' (Join-Path $docs 'hero.gif') 640 $null
 Convert-Still 'yoda-hero/f045' 'title-screen'
 
 # Colour cycling reads best cropped to the play area - the HUD beside it never moves.
-Convert-Gif 'yoda-palette' (Join-Path $shots 'palette-animation.gif') 556 '556:556:0:0'
+Convert-Gif 'yoda-palette' (Join-Path $shots 'palette-animation.gif') 576 '576:576:0:0'
 
 Convert-Still 'yoda-gameplay'      'gameplay-yoda'
 Convert-Still 'indy-gameplay'      'gameplay-indy'

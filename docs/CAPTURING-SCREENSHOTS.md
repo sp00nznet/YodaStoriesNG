@@ -45,7 +45,7 @@ centrally - each one owns its own renderer and its own present.
 
 The BMP writer is 54 bytes of header and a `memcpy`. SDL hands back `ARGB8888`, which on a
 little-endian machine is `B,G,R,A` in memory - exactly BMP's byte order - so no conversion
-is needed and no image library is involved. ffmpeg turns the BMPs into PNGs and GIFs later.
+is needed beyond forcing alpha to opaque, and no image library is involved. ffmpeg turns the BMPs into PNGs and GIFs later.
 
 ### 2. The timeline
 
@@ -87,7 +87,9 @@ data changes:
 ### 3. The conversion
 
 `tools/capture-shots.ps1` builds Release, runs the engine twice - once on `YODESK.DTA`, once
-on `DESKTOP.DAW` - and converts the frames with ffmpeg.
+on `DESKTOP.DAW` - and converts the frames with ffmpeg. It runs them on SDL's Direct3D 11
+renderer, because Direct3D 9, the default on Windows, loses its device once the tool windows
+have closed and every readback after that fails.
 
 GIFs go through ffmpeg's two-pass palette route: `palettegen=stats_mode=full` over the whole
 sequence, then `paletteuse=dither=none`. The single-pass default quantises each frame

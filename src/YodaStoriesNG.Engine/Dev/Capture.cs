@@ -63,6 +63,10 @@ public static unsafe class Capture
             }
         }
 
+        // A window is opaque, but Direct3D 11 hands back whatever alpha was last drawn.
+        for (int i = 3; i < pixels.Length; i += 4)
+            pixels[i] = 255;
+
         var path = Path.Combine(Dir!, name + ".bmp");
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
 
